@@ -43,6 +43,7 @@ export function configuration(env = process.env) {
     ffprobe: env.CAPCUT_MCP_FFPROBE ? absoluteLocal(env.CAPCUT_MCP_FFPROBE) : 'ffprobe',
     ffmpeg: env.CAPCUT_MCP_FFMPEG ? absoluteLocal(env.CAPCUT_MCP_FFMPEG) : 'ffmpeg',
     fonts: path.join(env.WINDIR || 'C:/Windows', 'Fonts'),
+    batchMode: env.CAPCUT_MCP_BATCH_MODE === '1',
   };
 }
 

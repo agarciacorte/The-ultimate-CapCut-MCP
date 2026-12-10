@@ -26,3 +26,11 @@ Abre CapCut y déjalo en Inicio. Ejecuta `npm run test:native` para generar un c
 Para continuar con un montaje previo, `copy_local_project` crea una copia de un borrador local sencillo. Cierra el borrador, vuelve a Inicio y coloca sus clips en el workspace si están dispersos fuera de esa carpeta. El flujo anterior de Video Editor sigue disponible con `publish_native_project` y su recibo `native-export.json`.
 
 Si aparece `REGISTRATION_PENDING`, vuelve a Inicio y repite el descubrimiento con el mismo ID. Si aparece `DRAFT_SESSION_LIMIT`, guarda tu trabajo y reinicia CapCut antes de retomar. El [listado de herramientas y ejemplos](TOOLS.md) incluye los argumentos para crear títulos, ajustar un clip y exportar.
+
+## Procesar varios videos seguidos
+
+Cierra CapCut y configura `CAPCUT_MCP_BATCH_MODE = "1"` en el entorno de tu cliente MCP. Conecta el cliente, llama a `start_capcut` y mantén esa conexión durante toda la tanda. Usa esta modalidad con CapCut en segundo plano y sin editar desde otra aplicación. Para editar a mano en CapCut, usa el modo normal.
+
+Si CapCut rechaza un borrador porque alcanzó su límite de sesiones antes de ejecutar el comando, el MCP reinicia la instancia que abrió, vuelve a localizar el mismo proyecto y reintenta una sola vez. Si detecta una ventana abierta o un proceso de CapCut ajeno a esa tanda, se detiene para proteger el trabajo. Puedes consultar la cantidad de reinicios en `healthcheck`.
+
+Al terminar, llama a `stop_batch_capcut` cuando ya hayan finalizado las exportaciones. Si quieres comprobar el flujo con material sintético, cierra CapCut y ejecuta `npm run test:batch`.

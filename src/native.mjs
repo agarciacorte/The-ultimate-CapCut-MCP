@@ -1,9 +1,11 @@
 import { access, link, lstat, mkdtemp, realpath, rm, writeFile } from 'node:fs/promises';
-import { execFile, spawn } from 'node:child_process';
+import { execFile } from 'node:child_process';
+import { setTimeout as delay } from 'node:timers/promises';
 import { promisify } from 'node:util';
 import path from 'node:path';
 import { absoluteLocal, checked, contains, TESTED_BUILD } from './config.mjs';
 import { UUID, sha256 } from './projects.mjs';
+import { BatchSession, launchCapCut } from './batch-session.mjs';
 
 const exec = promisify(execFile);
 const MAX_BUFFER = 32 * 1024 * 1024;
@@ -102,10 +104,9 @@ export async function tool(file, args, timeout = 30_000) {
   return exec(file, args, { windowsHide: true, timeout, maxBuffer: MAX_BUFFER, encoding: 'utf8' });
 }
 
-function sessionLimit(message) {
-  if (/draft_session_limit_reached/i.test(message)) {
-    throw new Error('DRAFT_SESSION_LIMIT: save open work, restart CapCut fully, and retry the same project ID.');
-  }
+const LIMIT_MESSAGE = 'DRAFT_SESSION_LIMIT: save open work, exit CapCut fully, then retry the same project ID.';
+class SessionLimit extends Error {
+  constructor(beforeExecution = false) { super(LIMIT_MESSAGE); this.beforeExecution = beforeExecution; }
 }
 
 async function available(file, args) {
@@ -120,6 +121,10 @@ export class Native {
     this.bun = path.join(config.app, 'bun.exe');
     this.exe = path.join(config.app, 'CapCut.exe');
     this.active = new Set();
+    this.batch = config.batchMode && process.platform === 'win32' ? new BatchSession(this.exe) : null;
+    this.lifecyclePending = false;
+    this.batchRestarts = 0;
+    this.disconnected = false;
   }
 
   async health() {
@@ -133,28 +138,74 @@ export class Native {
       native_client_present: cli, bundled_runtime_present: runtime, app_present: app,
       tested_build_selected: path.basename(this.config.app) === TESTED_BUILD,
       ffprobe_present: ffprobe, ffmpeg_present: ffmpeg, ipc_connected: null,
+      batch_mode: Boolean(this.batch), batch_owned: Boolean(this.batch?.owner), batch_restarts: this.batchRestarts,
       app_directory: this.config.app, library: this.config.library, workspace: this.projects.workspace };
   }
 
   async start() {
     if (process.platform !== 'win32') throw new Error('Native CapCut operations require Windows.');
-    await access(this.exe);
-    await new Promise((resolve, reject) => {
-      const p = spawn(this.exe, [], { windowsHide: true, detached: true, stdio: 'ignore' });
-      p.once('error', reject);
-      p.once('spawn', () => { p.unref(); resolve(); });
-    });
+    if (this.batch) return this.lifecycle(() => this.batch.start());
+    await launchCapCut(this.exe);
     return { launched: true };
   }
 
-  async exclusive(id, operation) {
-    if (this.active.has(id)) throw new Error('PROJECT_BUSY: wait for the current native operation.');
-    this.active.add(id);
-    try { return await operation(); }
-    finally { this.active.delete(id); }
+  async stopBatch() {
+    if (!this.batch) throw new Error('BATCH_DISABLED: enable dedicated batch mode to use this tool.');
+    return this.lifecycle(() => this.batch.stop());
   }
 
-  async invoke(project, args, { timeout = 30_000, preview = false, help = false } = {}) {
+  async lifecycle(action) {
+    if (this.lifecyclePending || this.active.size) throw new Error('BATCH_BUSY: wait for the active native operation.');
+    this.lifecyclePending = true;
+    try { return await action(); }
+    finally { this.lifecyclePending = false; }
+  }
+
+  async close() {
+    this.disconnected = true;
+    if (this.batch?.owner && !this.active.size && !this.lifecyclePending) {
+      await this.stopBatch().catch(error => process.stderr.write(error.message + '\n'));
+    }
+  }
+
+  async exclusive(id, operation) {
+    if (this.disconnected || this.lifecyclePending || this.active.has(id) || (this.batch && this.active.size)) {
+      throw new Error('PROJECT_BUSY: wait for the current native operation.');
+    }
+    this.active.add(id);
+    try { return await operation(); }
+    finally {
+      this.active.delete(id);
+      if (this.disconnected) await this.close();
+    }
+  }
+
+  async invoke(project, args, options) {
+    try {
+      return await this.invokeOnce(project, args, options);
+    } catch (error) {
+      if (!(error instanceof SessionLimit) || !error.beforeExecution || !this.batch?.owner) throw error;
+      // CapCut explicitly rejected the bind, so the original edit or export
+      // never ran. Recovery retries that command once and only once.
+      await this.batch.stop();
+      await this.batch.start();
+      this.batchRestarts++;
+      let current;
+      for (let attempt = 0; ; attempt++) {
+        try {
+          current = await this.projects.discover(project.project_id);
+          await this.invokeOnce(current, ['draft', 'extract', 'summary', '--jq'], { timeout: 4_000 });
+          break;
+        } catch (probeError) {
+          if (probeError instanceof SessionLimit || attempt >= 19) throw probeError;
+          await delay(250);
+        }
+      }
+      return this.invokeOnce(current, args, options);
+    }
+  }
+
+  async invokeOnce(project, args, { timeout = 30_000, preview = false, help = false } = {}) {
     if (process.platform !== 'win32') throw new Error('Native CapCut operations require Windows.');
     if (!UUID.test(project.library_id)) throw new Error('Project must be registered before native calls.');
     const argv = [this.client, '--product', 'capcut', '--socket-timeout-seconds',
@@ -165,7 +216,11 @@ export class Native {
       ({ stdout: output } = await tool(this.bun, argv, timeout));
     } catch (error) {
       output = error.stdout;
-      sessionLimit(String(error.stderr ?? '') + String(output ?? ''));
+      const stderr = String(error.stderr ?? '');
+      if (!error.killed && /^Hint: IPC error code: draft_session_limit_reached\s*$/m.test(stderr)) {
+        throw new SessionLimit(true);
+      }
+      if (/draft_session_limit_reached/i.test(stderr + String(output ?? ''))) throw new SessionLimit();
       if (error.killed) throw new Error('NATIVE_TIMEOUT: check CapCut and try again after it is idle.');
       if (!output) {
         const detail = String(error.stderr ?? '').trim();
@@ -179,7 +234,7 @@ export class Native {
     }
     if (data.err_code !== 0) {
       const message = String(data.err_msg ?? data.error ?? 'Unknown error');
-      sessionLimit(message);
+      if (/draft_session_limit_reached/i.test(message)) throw new SessionLimit();
       throw new Error(`CapCut error ${data.err_code}: ${message}`);
     }
     return data;

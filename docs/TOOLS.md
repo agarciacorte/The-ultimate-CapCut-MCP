@@ -6,6 +6,7 @@ Each successful response includes `ok: true`. Errors are returned through the MC
 | --- | --- | --- |
 | `healthcheck` | None | Paths, probe availability, tested build and supported edits. |
 | `start_capcut` | None | Starts the configured executable. Readiness requires discovery and a successful native call. |
+| `stop_batch_capcut` | None | Ends the idle, dedicated background CapCut instance started by the current server. Requires `CAPCUT_MCP_BATCH_MODE=1`. |
 | `create_video_project` | `name`, `clips` with `file` and optional `in_seconds` / `out_seconds`, optional `width` / `height` / `fps` | New editable draft with sequential clips on a video track. |
 | `copy_local_project` | `name`, `draft_folder` | Managed copy of a local draft, with copied assets. Source clip paths must resolve inside the workspace or the source's assets folder. |
 | `publish_native_project` | `name`, `receipt_file` | Managed copy from a checksum-verified Video Editor MCP `video-editor.native-export/1` bundle. Keep the bundle and referenced files at the paths in its receipt. |

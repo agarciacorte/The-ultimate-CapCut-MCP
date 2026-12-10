@@ -9,7 +9,7 @@ import { createVideoProject } from './create.mjs';
 const config = configuration();
 const projects = new Projects(config, await workspaceOf(config));
 const native = new Native(config, projects);
-const server = new McpServer({ name: 'the-ultimate-capcut-mcp', version: '0.1.0' }, {
+const server = new McpServer({ name: 'the-ultimate-capcut-mcp', version: '0.1.1' }, {
   instructions: 'Local Windows bridge. Start with healthcheck, create a managed copy, then discover its CapCut library ID. Only edit managed IDs. Keep original media and drafts. Export to a fresh path inside the workspace.',
 });
 const managedId = z.string().regex(UUID).transform(value => value.toLowerCase());
@@ -33,6 +33,8 @@ function register(name, description, inputSchema, handler, readOnlyHint = false,
 register('healthcheck', 'Check local paths, executables and supported native commands without opening a draft.', {},
   async () => ({ ...await native.health(), supported_edits: supportedEdits }), true);
 register('start_capcut', 'Start the configured CapCut executable. No draft is opened automatically.', {}, () => native.start());
+register('stop_batch_capcut', 'End the headless dedicated batch started by this MCP server after it is idle.',
+  {}, () => native.stopBatch(), false, true);
 register('list_managed_projects', 'List editable copies created by this bridge.', {},
   async () => ({ projects: await projects.list() }), true);
 register('create_video_project', 'Create a new editable timeline from local video clips using the chosen order and source trims.',
@@ -68,4 +70,6 @@ register('export_native_project', 'Render MP4 with CapCut, inspect it with FFpro
     start_seconds: z.number().nonnegative().default(0), end_seconds: z.number().positive().optional(),
     verify_decode: z.boolean().default(false) }, args => native.export(args));
 
-await server.connect(new StdioServerTransport());
+const transport = new StdioServerTransport();
+process.stdin.once('end', () => { void native.close(); });
+await server.connect(transport);

@@ -1,6 +1,6 @@
 {
   "name": "the-ultimate-capcut-mcp",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "private": true,
   "type": "module",
   "description": "Local MCP bridge for editable CapCut Desktop projects and native exports",
@@ -12,7 +12,8 @@
     "start": "node src/server.mjs",
     "call": "node scripts/call.mjs",
     "test": "node --test test/unit.test.mjs test/stdio.test.mjs",
-    "test:native": "node scripts/native-smoke.mjs"
+    "test:native": "node scripts/native-smoke.mjs",
+    "test:batch": "node scripts/batch-smoke.mjs"
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "1.32.2",

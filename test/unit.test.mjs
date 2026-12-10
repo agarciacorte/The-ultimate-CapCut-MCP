@@ -7,6 +7,7 @@ import path from 'node:path';
 import { checked, workspaceOf } from '../src/config.mjs';
 import { checkedReceipt, findEntry, Projects, sha256, validateName } from '../src/projects.mjs';
 import { rangeFor, validateEdit } from '../src/native.mjs';
+import { ownedTree } from '../src/batch-session.mjs';
 
 async function sandbox(t) {
   const folder = await realpath(await mkdtemp(path.join(os.tmpdir(), 'capcut-mcp-unit-')));
@@ -52,6 +53,17 @@ test('export range is resolved in integer microseconds', () => {
   assert.deepEqual(rangeFor(2_000_000, { start_seconds: 0.12 }), { start: 120_000, end: 2_000_000 });
   assert.throws(() => rangeFor(2_000_000, { end_seconds: 2.01 }), /inside/);
   assert.throws(() => rangeFor(2_000_000, { start_seconds: 2 }), /inside/);
+});
+
+test('batch recovery only selects the original headless CapCut tree', () => {
+  const root = { id: 100, parentId: 1, started: '134000000000000001',
+    executable: 'C:/Programs/CapCut/CapCut.exe', hasWindow: false };
+  const child = { ...root, id: 101, parentId: 100, started: '134000000000000002' };
+  assert.deepEqual(ownedTree([child, root], root).map(row => row.id), [100, 101]);
+  assert.throws(() => ownedTree([root, { ...child, parentId: 7 }], root), /BATCH_NOT_EXCLUSIVE/);
+  assert.throws(() => ownedTree([root, { ...child, executable: null }], root), /BATCH_NOT_EXCLUSIVE/);
+  assert.throws(() => ownedTree([{ ...root, started: child.started }], root), /BATCH_NOT_OWNED/);
+  assert.throws(() => ownedTree([root, { ...child, hasWindow: true }], root), /BATCH_WINDOW_OPEN/);
 });
 
 test('legacy receipt verifies completeness and file hashes', async t => {

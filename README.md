@@ -91,13 +91,22 @@ Save a request as JSON and run `npm run call -- create_video_project request.jso
 | `CAPCUT_MCP_LIBRARY` | `%LOCALAPPDATA%/CapCut/User Data/Projects/com.lveditor.draft` |
 | `CAPCUT_MCP_FFPROBE` | `ffprobe` from PATH |
 | `CAPCUT_MCP_FFMPEG` | `ffmpeg` from PATH |
+| `CAPCUT_MCP_BATCH_MODE` | Disabled. Set to `1` for a dedicated background CapCut session. |
 
 Use an absolute path for each override. The workspace and draft library must be separate. Set the library override to match CapCut's own draft location. Use trusted local folders and media you intend to work with.
+
+### Run a dedicated batch
+
+When you need to process several projects in a row, close CapCut once and set `CAPCUT_MCP_BATCH_MODE = "1"` in your MCP client's environment. Connect the client and call `start_capcut`. Use the same persistent MCP connection for the entire batch. This mode requires that this server be the sole editor and that the CapCut session remain in the background. Use the regular mode when editing manually in CapCut.
+
+When CapCut explicitly rejects a project before executing a command because its draft session limit is full, the bridge restarts its own instance, rediscovers the same project and retries that command once. Other errors, including timeouts, keep their usual behavior. The bridge checks the executable, process identity and ownership of the entire CapCut process group. If there is an interactive CapCut window or another CapCut process, the bridge stops recovery and reports the reason.
+
+Call `stop_batch_capcut` after the last export. When the batch is idle, it terminates only the verified background processes it started. A normal stdio disconnect also attempts cleanup. Use `healthcheck` during the batch to see the number of automatic restarts. The one-shot `npm run call` client starts a fresh connection on each invocation. Use a persistent client for production batches, or run `npm run test:batch` for a self-contained synthetic test starting with CapCut closed.
 
 ### Compatibility and troubleshooting
 
 - **`REGISTRATION_PENDING`** — Open CapCut Home and refresh or reopen CapCut if the project card is still missing. Retry discovery with the same managed ID.
-- **`DRAFT_SESSION_LIMIT`** — Save any open work, exit CapCut completely, reopen it, and retry with the same managed ID. CapCut limits native draft sessions.
+- **`DRAFT_SESSION_LIMIT`** — Outside the dedicated batch, save any open work and exit CapCut completely. Reopen it and retry with the same managed ID. If Windows still shows CapCut processes, the native app is still running. Wait for it to close before starting a batch.
 - **`OUTPUT_EXISTS` or `PROJECT_EXISTS`** — Use a new name, for example a new revision suffix.
 - **Other CapCut builds** — Native commands, draft schema, and IPC behavior can change. Test with disposable media first. This release's compatibility claim applies to 9.6.0.4097 on Windows.
 - **Existing drafts** — Copy only a closed, local, single-timeline draft with readable metadata and local media. Cloud, encrypted and complex effect-based drafts may be unsupported. For a fresh video or a portable example, start with `create_video_project`.
@@ -108,7 +117,7 @@ The server assumes one editing client at a time. It binds operations to managed 
 
 `npm test` runs unit tests and a real stdio handshake without CapCut. `npm run test:native` exercises project creation, edit persistence, input preservation, export and overwrite protection on a Windows machine with CapCut running. The optional argument is a JSON file containing either `draft_folder` or `receipt_file` to exercise a copy flow.
 
-The release was tested with Node.js 24.14, CapCut 9.6.0.4097 and the installed FFmpeg/FFprobe on Windows. The [example GitHub Actions workflow](docs/examples/test-workflow.yml) checks the portable units and MCP connection on Windows and Linux. To enable it, a maintainer with workflow permissions can copy it to `.github/workflows/test.yml`. Native verification is a separate local test.
+The release was tested with Node.js 24.14, CapCut 9.6.0.4097 and the installed FFmpeg/FFprobe on Windows. The dedicated batch exported and fully decoded seven synthetic projects, recovered from two native session limits, and left no CapCut processes after stopping. The [example GitHub Actions workflow](docs/examples/test-workflow.yml) checks the portable units and MCP connection on Windows and Linux. To enable it, a maintainer with workflow permissions can copy it to `.github/workflows/test.yml`. Native verification is a separate local test.
 
 ## Independence and licensing
 
